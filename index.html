@@ -51,7 +51,7 @@
   .notesBox input[type=number]{width:70px;padding:5px;border:1px solid #999;border-radius:5px;}
 
   .tableWrap{overflow-x:auto;background:var(--bg);border:1px solid var(--border);border-radius:8px;max-height:70vh;overflow-y:auto;}
-  table{border-collapse:collapse;width:100%;min-width:1420px;}
+  table{border-collapse:collapse;width:100%;min-width:1660px;}
   td select.aircraftSel{width:100%;height:36px;border:none;text-align:center;font-size:12.5px;padding:2px;background:transparent;min-width:78px;}
   td select.aircraftSel:focus{outline:2px solid var(--accent);background:#eef4ff;}
   th,td{border:1px solid #bbb;padding:0;text-align:center;vertical-align:middle;}
@@ -65,6 +65,7 @@
   td.calc{background:#fafafa;color:#333;font-size:12px;font-weight:600;padding:4px 2px;min-width:70px;}
   td.calc.flagged{background:var(--red);color:var(--redtext);}
   td.calc.ok{background:var(--green);color:var(--greentext);}
+  td.calc.changed{background:var(--amber);color:var(--ambertext);}
   td.calc.na{background:#f0f0f0;color:#999;font-weight:400;}
   td.calc.highlight{background:var(--highlight);color:var(--highlighttext);font-weight:800;font-size:13px;}
   th.highlight{background:var(--highlight);color:var(--highlighttext);}
@@ -168,10 +169,11 @@
   <h2>Notes</h2>
   <textarea id="notesText">1. FQI After Refuel − FQI Before Refuel = FOB Δ (Kg)
 2. Kg ÷ Specific Gravity = Litres (specific gravity selectable 0.78–0.82, default 0.79 — all fuel entered in Kg as shown on the aircraft FQI)
-3. Discrepancy = FOB Δ − Fuel Required (Kg).
+3. Discrepancy = FOB Δ − Fuel Delivered (Kg).
    A refuel is OK if EITHER the % check or the Kg check is within limits.
    It is only flagged for investigation if BOTH the % and Kg checks are exceeded.
-   Enter Desired Fuel After (Kg) to auto-calculate Fuel Required (Kg) = Desired Fuel After − FQI Before.
+   Enter Desired Fuel After (Kg) to auto-calculate Fuel Required (Kg) = Desired Fuel After − FQI Before, and the Litres to order.
+   If the truck delivers a different amount, type the Litres Delivered shown on the truck. Fuel Delivered (Kg) = Litres Delivered × Specific Gravity and replaces Fuel Required in the check. Leave it blank if the truck delivered exactly what was ordered.
 4. A refuel row locks automatically 1 hour after every box in that row (including signature) has been completed.
 5. Every entry is synced automatically to the shared report once this device is online — no need to print or email anything. Once an entry is safely in the shared report, it is removed from this device 24 hours after it was completed.
 6. At month end, a banner lets you clear this device's local sheet to start fresh (your entries stay safe in the shared report either way).</textarea>
@@ -212,11 +214,13 @@
         <th>Desired Fuel After<span class="u">Litres (auto)</span></th>
         <th>Fuel Required<span class="u">Kg</span></th>
         <th class="highlight">Fuel Required<span class="u">Litres (auto)</span></th>
+        <th>Litres Delivered<span class="u">Litres (only if different)</span></th>
+        <th>Fuel Delivered<span class="u">Kg (auto)</span></th>
         <th>FQI After<span class="u">Kg</span></th>
         <th>FQI After<span class="u">Litres (auto)</span></th>
         <th>FOB Δ<span class="u">Kg</span></th>
-        <th>Discrepancy<span class="u">FOB Δ − Required (Kg)</span></th>
-        <th>% Check<span class="u">Discrepancy ÷ Required</span></th>
+        <th>Discrepancy<span class="u">FOB Δ − Delivered (Kg)</span></th>
+        <th>% Check<span class="u">Discrepancy ÷ Delivered</span></th>
         <th>Result</th>
         <th>Signature</th>
         <th></th>
@@ -246,6 +250,13 @@ const DEFAULT_ROW_COUNT = 20;
 let AUTH = null;
 let SESSION_OK = false;
 
+function deliveredForRecord(row, toNum){
+  const litres = toNum(row.deliveredL);
+  if(litres == null) return toNum(row.deliveredKg);
+  const sg = parseFloat(document.getElementById('specificGravity').value) || 0.79;
+  return Math.round(litres * sg * 10) / 10;
+}
+
 function rowPayload(row){
   const deviceNameEl = document.getElementById('deviceName');
   const toNum = (v)=> (v==='' || v==null || isNaN(parseFloat(v))) ? null : parseFloat(v);
@@ -257,7 +268,8 @@ function rowPayload(row){
     time: row.time || null,
     before_kg: toNum(row.beforeKg),
     desired_after_kg: toNum(row.desiredAfterKg),
-    delivered_kg: toNum(row.deliveredKg),
+    // the shared record holds the kg actually delivered: litres from the truck × specific gravity if entered, otherwise the amount ordered
+    delivered_kg: deliveredForRecord(row, toNum),
     after_kg: toNum(row.afterKg),
     sig_data: row.sigData || null
   };
@@ -374,13 +386,13 @@ const LOCK_DELAY_MS = 60*60*1000; // 1 hour
 function newRow(){
   rowCounter++;
   return { id: 'r'+rowCounter+'_'+Date.now()+'_'+Math.floor(Math.random()*1000),
-    aircraft:'', date:'', time:'', beforeKg:'', desiredAfterKg:'', deliveredKg:'', afterKg:'', sigData:'', completedAt:null };
+    aircraft:'', date:'', time:'', beforeKg:'', desiredAfterKg:'', deliveredKg:'', deliveredL:'', afterKg:'', sigData:'', completedAt:null };
 }
 
 const AIRCRAFT_OPTIONS = ['VH-IUJ','VH-IUB'];
 
 function isRowComplete(row){
-  return !!(row.aircraft && row.date && row.time && row.beforeKg!=='' && row.deliveredKg!=='' && row.afterKg!=='' && row.sigData);
+  return !!(row.aircraft && row.date && row.time && row.beforeKg!=='' && (row.deliveredKg!=='' || (row.deliveredL||'')!=='') && row.afterKg!=='' && row.sigData);
 }
 
 function isRowLocked(row){
@@ -412,7 +424,12 @@ function calc(row, kgTolerance, pctThreshold, density){
   // Desired Fuel After (Kg) has a value: Fuel Required = Desired Fuel After − FQI Before.
   const deliveredIsAuto = desiredAfterKg!=null;
   const fobDeltaKg = (afterKg!=null && beforeKg!=null) ? (afterKg-beforeKg) : null;
-  const discrepKg = (fobDeltaKg!=null && deliveredKg!=null) ? (fobDeltaKg-deliveredKg) : null;
+  // If the truck delivered a different amount, the litres it actually delivered (× specific gravity)
+  // replace the amount ordered as the fuel delivered that the FQI is checked against.
+  const actualLN = parseFloat(row.deliveredL);
+  const actualL = (row.deliveredL!=null && row.deliveredL!=='' && !isNaN(actualLN)) ? actualLN : null;
+  const usedKg = actualL!=null ? actualL*density : deliveredKg;
+  const discrepKg = (fobDeltaKg!=null && usedKg!=null) ? (fobDeltaKg-usedKg) : null;
 
   // A refuel is OK if EITHER the Kg check or the % check is within limits.
   // It is only flagged for investigation if BOTH checks are out of limits.
@@ -420,13 +437,13 @@ function calc(row, kgTolerance, pctThreshold, density){
   if(discrepKg!=null){
     const absDiscrep = Math.abs(discrepKg);
     kgWithinLimit = absDiscrep <= kgTolerance;
-    if(deliveredKg){
-      pct = discrepKg/deliveredKg*100;
+    if(usedKg){
+      pct = discrepKg/usedKg*100;
       pctWithinLimit = Math.abs(pct) <= pctThreshold;
     }
     status = (kgWithinLimit || pctWithinLimit === true) ? 'ok' : 'flag';
   }
-  return {beforeKg,deliveredKg,afterKg,desiredAfterKg,beforeL,deliveredL,afterL,desiredAfterL,deliveredIsAuto,fobDeltaKg,discrepKg,kgWithinLimit,pct,pctWithinLimit,status};
+  return {beforeKg,deliveredKg,afterKg,desiredAfterKg,beforeL,deliveredL,afterL,desiredAfterL,deliveredIsAuto,actualL,usedKg,fobDeltaKg,discrepKg,kgWithinLimit,pct,pctWithinLimit,status};
 }
 
 function fmt(n, dp){
@@ -477,6 +494,8 @@ function buildRow(row, i, lim, withSig){
     tr.appendChild(calcCell(fmt(c.desiredAfterL,1)));
     tr.appendChild(inputCell(row,'deliveredKg','number',locked || c.deliveredIsAuto));
     tr.appendChild(calcCell(fmt(c.deliveredL,1), 'highlight'));
+    tr.appendChild(inputCell(row,'deliveredL','number',locked));
+    tr.appendChild(calcCell(fmt(c.usedKg,1), c.actualL!=null ? 'changed' : ''));
     tr.appendChild(inputCell(row,'afterKg','number',locked));
     tr.appendChild(calcCell(fmt(c.afterL,1)));
     tr.appendChild(calcCell(fmt(c.fobDeltaKg,1)));
@@ -590,10 +609,10 @@ function patchAllRows(){
 }
 
 const CELL_LABELS = ['Refuel','Aircraft','Date','Time','FQI Before (Kg)','FQI Before (L)','Desired Fuel After (Kg)','Desired Fuel After (L)',
-  'Fuel Required (Kg)','Fuel Required (L) — add this','FQI After (Kg)','FQI After (L)','FOB Δ (Kg)','Discrepancy (Kg)','% Check','Result','Signature',''];
+  'Fuel Required (Kg)','Fuel Required (L) — add this','Litres Delivered (L) — only if different','Fuel Delivered (Kg) — used for check','FQI After (Kg)','FQI After (L)','FOB Δ (Kg)','Discrepancy (Kg)','% Check','Result','Signature',''];
 
 function isRowEmpty(row){
-  return !(row.aircraft || row.date || row.time || row.beforeKg || row.desiredAfterKg || row.deliveredKg || row.afterKg || row.sigData);
+  return !(row.aircraft || row.date || row.time || row.beforeKg || row.desiredAfterKg || row.deliveredKg || row.deliveredL || row.afterKg || row.sigData);
 }
 
 function aircraftCell(row, disabled){
