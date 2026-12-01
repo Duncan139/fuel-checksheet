@@ -96,12 +96,6 @@
   tr.lockedRow .sigPad{opacity:0.7;}
   .lockTag{font-size:8.5px;color:#607d8b;display:block;font-weight:400;}
 
-  .monthBanner{background:#fff8e1;border:1px solid #e0b400;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
-  .monthBanner p{margin:0;font-size:12px;color:#5c4a00;flex:1;min-width:200px;}
-  .monthBanner .btns{display:flex;gap:8px;}
-  .monthBanner button{padding:8px 12px;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;}
-  .monthBanner .sendBtn{background:#164a34;color:#fff;}
-  .monthBanner .dismissBtn{background:#ddd;color:#333;}
 
   /* Phones: each refuel becomes a card instead of a wide table row */
   @media screen and (max-width:760px){
@@ -132,8 +126,7 @@
 
   @media print{
     body{background:#fff;padding:0;font-size:9px;}
-    .toolbar,.notesBox .thresholdRow,.removeBtn,.sigBtns,.add,.monthBanner{display:none !important;}
-    .panel,.notesBox,.tableWrap{border:1px solid #000;box-shadow:none;max-height:none;overflow:visible;}
+    .toolbar,.notesBox .thresholdRow,.removeBtn,.sigBtns,.add,    .panel,.notesBox,.tableWrap{border:1px solid #000;box-shadow:none;max-height:none;overflow:visible;}
     table{min-width:0;}
   }
 </style>
@@ -142,14 +135,6 @@
 
 <h1>Fuel Quantity Checksheet</h1>
 <p class="sub">Digital version — one row per refuel. Fill in each refuel and sign; entries sync automatically.</p>
-
-<div class="monthBanner" id="monthBanner" style="display:none;">
-  <p id="monthBannerText"></p>
-  <div class="btns">
-    <button class="sendBtn" id="monthSendBtn">Clear Sheet for New Month</button>
-    <button class="dismissBtn" id="monthDismissBtn">Remind Me Later</button>
-  </div>
-</div>
 
 <div class="panel">
   <div class="headerRow">
@@ -175,8 +160,7 @@
    Enter Desired Fuel After (Kg) to auto-calculate Fuel Required (Kg) = Desired Fuel After − FQI Before, and the Litres to order.
    If the truck delivers a different amount, type the Litres Delivered shown on the truck. Fuel Delivered (Kg) = Litres Delivered × Specific Gravity and replaces Fuel Required in the check. Leave it blank if the truck delivered exactly what was ordered.
 4. A refuel row locks automatically 1 hour after every box in that row (including signature) has been completed.
-5. Every entry is synced automatically to the shared report once this device is online — no need to print or email anything. Once an entry is safely in the shared report, it is removed from this device 24 hours after it was completed.
-6. At month end, a banner lets you clear this device's local sheet to start fresh (your entries stay safe in the shared report either way).</textarea>
+5. Every entry is synced automatically to the shared report once this device is online — no need to print or email anything. Once an entry is safely in the shared report, it is removed from this device 24 hours after it was completed.</textarea>
   <div class="thresholdRow">
     % threshold (OK if within this):
     <input type="number" id="threshold" value="5" step="0.1" min="0"> %
@@ -824,70 +808,12 @@ document.getElementById('notesText').addEventListener('input', saveDraft);
   document.getElementById(id).addEventListener('input', saveDraft);
 });
 
-// --- monthly report banner ---
-function monthKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
-function lastDayOfMonth(d){ return new Date(d.getFullYear(), d.getMonth()+1, 0).getDate(); }
-
-function checkMonthlyBanner(){
-  const today = new Date();
-  let clearedMonths = [];
-  try{ clearedMonths = JSON.parse(localStorage.getItem('monthlyClearedMonths_generic')||'[]'); }catch(e){}
-  const curKey = monthKey(today);
-  const isLastDay = today.getDate() === lastDayOfMonth(today);
-  const prevDate = new Date(today.getFullYear(), today.getMonth()-1, 1);
-  const prevKey = monthKey(prevDate);
-  let targetKey = null, targetLabel = null;
-  if(isLastDay && !clearedMonths.includes(curKey)){
-    targetKey = curKey; targetLabel = today.toLocaleString('en-AU',{month:'long',year:'numeric'});
-  } else if(today.getDate() <= 5 && !clearedMonths.includes(prevKey)){
-    targetKey = prevKey; targetLabel = prevDate.toLocaleString('en-AU',{month:'long',year:'numeric'});
-  }
-  const banner = document.getElementById('monthBanner');
-  let dismissedFor = null;
-  try{ dismissedFor = sessionStorage.getItem('monthBannerDismissed_generic'); }catch(e){}
-  if(targetKey && dismissedFor!==targetKey){
-    banner.style.display='flex';
-    document.getElementById('monthBannerText').textContent = "It's month-end — this device's entries for "+targetLabel+" are already synced to the shared report. You can clear this device's local sheet to start fresh.";
-    banner.dataset.targetKey = targetKey;
-    banner.dataset.targetLabel = targetLabel;
-  } else {
-    banner.style.display='none';
-  }
-}
-
-async function clearForNewMonth(targetKey, targetLabel){
-  await syncAllRows();
-  if(!confirm("Clear this device's local sheet for "+targetLabel+"? Sent entries are already saved in the shared report, so this only clears this device's view."+clearWarning())){
-    return;
-  }
-  let clearedMonths = [];
-  try{ clearedMonths = JSON.parse(localStorage.getItem('monthlyClearedMonths_generic')||'[]'); }catch(e){}
-  if(!clearedMonths.includes(targetKey)) clearedMonths.push(targetKey);
-  try{ localStorage.setItem('monthlyClearedMonths_generic', JSON.stringify(clearedMonths)); }catch(e){}
-  rows = makeDefaultRows();
-  render();
-  saveDraft();
-  document.getElementById('monthBanner').style.display='none';
-  alert('Sheet cleared for the new month.');
-}
-
-document.getElementById('monthSendBtn').addEventListener('click', ()=>{
-  const banner = document.getElementById('monthBanner');
-  clearForNewMonth(banner.dataset.targetKey, banner.dataset.targetLabel);
-});
-document.getElementById('monthDismissBtn').addEventListener('click', ()=>{
-  const banner = document.getElementById('monthBanner');
-  try{ sessionStorage.setItem('monthBannerDismissed_generic', banner.dataset.targetKey); }catch(e){}
-  banner.style.display='none';
-});
-
-// --- keep lock timers and month banner current while the page stays open ---
+// --- keep lock timers current while the page stays open ---
 // Once a minute: lock rows that passed the 1-hour mark (in place, without disturbing the box being edited)
-setInterval(async ()=>{ patchAllRows(); checkMonthlyBanner(); await syncAllRows(); removeOldSentRows(); }, 60000);
+setInterval(async ()=>{ patchAllRows(); await syncAllRows(); removeOldSentRows(); }, 60000);
 
 loadDraft();
 render();
-checkMonthlyBanner();
 
 FuelAuth.start({ title: 'Sign in with your work email to record refuels. Your entries go to the shared monthly report.' }).then(async ctx=>{
   AUTH = ctx;
